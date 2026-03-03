@@ -1,0 +1,1446 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>末日逃生 · AI文字冒险</title>
+  <style>
+    /* ===== CSS Reset & Base ===== */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0a0a0a;
+      --bg2:       #111111;
+      --bg3:       #1a1a1a;
+      --border:    #2a2a2a;
+      --border2:   #3a3a3a;
+      --red:       #c0392b;
+      --red-bright:#e74c3c;
+      --amber:     #e67e22;
+      --amber-dim: #d35400;
+      --green:     #27ae60;
+      --green-dim: #1e8449;
+      --text:      #d4d4d4;
+      --text-dim:  #888;
+      --text-muted:#555;
+      --cursor:    #e67e22;
+      --font-mono: 'Courier New', Courier, monospace;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 15px;
+      line-height: 1.7;
+      overflow-x: hidden;
+    }
+
+    /* ===== Scanline overlay ===== */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 3px,
+        rgba(0,0,0,0.08) 3px,
+        rgba(0,0,0,0.08) 4px
+      );
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    /* ===== Noise flicker animation ===== */
+    @keyframes flicker {
+      0%,100% { opacity:1 }
+      92% { opacity:1 }
+      93% { opacity:.85 }
+      94% { opacity:1 }
+      96% { opacity:.9 }
+      97% { opacity:1 }
+    }
+    body { animation: flicker 8s infinite; }
+
+    /* ===== Typewriter cursor blink ===== */
+    @keyframes blink {
+      0%,100% { opacity:1 }
+      50%      { opacity:0 }
+    }
+    .cursor {
+      display: inline-block;
+      width: 10px;
+      height: 1em;
+      background: var(--cursor);
+      vertical-align: text-bottom;
+      animation: blink .7s step-end infinite;
+      margin-left: 2px;
+    }
+
+    /* ===== Page / Screen layout ===== */
+    .screen {
+      display: none;
+      min-height: 100vh;
+      padding: 0 0 2rem;
+    }
+    .screen.active { display: flex; flex-direction: column; }
+
+    /* ===== Top bar ===== */
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: .6rem 1.2rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg2);
+      flex-shrink: 0;
+    }
+    .logo {
+      font-size: 1rem;
+      color: var(--red-bright);
+      text-transform: uppercase;
+      letter-spacing: .15em;
+      font-weight: bold;
+    }
+    .logo span { color: var(--amber); }
+
+    /* API config button */
+    .apikey-row {
+      display: flex;
+      align-items: center;
+      gap: .5rem;
+    }
+    .api-cfg-btn {
+      background: transparent;
+      border: 1px solid var(--border2);
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: .72rem;
+      padding: .28rem .65rem;
+      cursor: pointer;
+      letter-spacing: .05em;
+      transition: border-color .15s, color .15s;
+    }
+    .api-cfg-btn:hover { border-color: var(--amber); color: var(--amber); }
+    .api-cfg-btn.configured { border-color: var(--green-dim); color: var(--green); }
+
+    /* ===== HOME SCREEN ===== */
+    #screen-home {
+      align-items: center;
+      justify-content: flex-start;
+    }
+
+    .home-hero {
+      text-align: center;
+      padding: 2.5rem 1rem 1.5rem;
+    }
+    .home-hero h1 {
+      font-size: clamp(1.6rem, 5vw, 2.8rem);
+      color: var(--red-bright);
+      text-transform: uppercase;
+      letter-spacing: .2em;
+      text-shadow: 0 0 20px rgba(231,76,60,.5);
+      margin-bottom: .4rem;
+    }
+    .home-hero .subtitle {
+      color: var(--text-dim);
+      font-size: .85rem;
+      letter-spacing: .1em;
+    }
+
+    .warning-banner {
+      margin: 0 auto 1.5rem;
+      max-width: 600px;
+      width: calc(100% - 2rem);
+      border: 1px solid var(--green);
+      padding: .6rem 1rem;
+      color: var(--green);
+      font-size: .78rem;
+      text-align: center;
+      letter-spacing: .05em;
+    }
+
+    /* Scene cards grid */
+    .scene-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 1rem;
+      padding: 0 1rem;
+      max-width: 900px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .scene-card {
+      border: 1px solid var(--border2);
+      background: var(--bg2);
+      padding: 1.2rem;
+      cursor: pointer;
+      transition: border-color .2s, background .2s, transform .15s;
+      position: relative;
+      overflow: hidden;
+    }
+    .scene-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      transition: opacity .2s;
+    }
+    .scene-card:hover {
+      border-color: var(--amber);
+      background: #1c1a14;
+      transform: translateY(-2px);
+    }
+    .scene-card:hover::before { opacity: 1; }
+    .scene-card:active { transform: translateY(0); }
+
+    .scene-icon {
+      font-size: 2rem;
+      margin-bottom: .5rem;
+      display: block;
+    }
+    .scene-name {
+      font-size: 1.05rem;
+      color: var(--amber);
+      font-weight: bold;
+      margin-bottom: .4rem;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+    }
+    .scene-desc {
+      font-size: .78rem;
+      color: var(--text-dim);
+      line-height: 1.6;
+    }
+    .scene-tag {
+      display: inline-block;
+      margin-top: .6rem;
+      font-size: .65rem;
+      padding: .15rem .5rem;
+      border: 1px solid var(--border2);
+      color: var(--text-muted);
+      letter-spacing: .06em;
+    }
+
+    /* ===== GAME SCREEN ===== */
+    #screen-game {
+      flex-direction: column;
+    }
+
+    .game-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: .5rem 1rem;
+      background: var(--bg2);
+      border-bottom: 1px solid var(--border);
+      font-size: .8rem;
+      flex-shrink: 0;
+    }
+    .game-scene-name {
+      color: var(--amber);
+      text-transform: uppercase;
+      letter-spacing: .1em;
+    }
+    .game-round {
+      color: var(--text-dim);
+      font-size: .75rem;
+    }
+    .game-round .num { color: var(--red-bright); }
+
+    /* Story area */
+    .story-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 1.2rem 1rem;
+      max-width: 720px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .story-text {
+      color: var(--text);
+      font-size: .95rem;
+      line-height: 1.9;
+      white-space: pre-wrap;
+      min-height: 80px;
+    }
+
+    /* Loading indicator */
+    .loading-dots {
+      display: none;
+      color: var(--amber);
+      font-size: .9rem;
+      margin-top: .5rem;
+    }
+    .loading-dots.active { display: block; }
+    @keyframes dots { 0%{content:'.'} 33%{content:'..'} 66%{content:'...'} }
+    .loading-dots::after {
+      content: '.';
+      animation: dots 1s steps(1) infinite;
+    }
+
+    /* Choice buttons */
+    .choices-area {
+      padding: .8rem 1rem 1rem;
+      max-width: 720px;
+      width: 100%;
+      margin: 0 auto;
+      flex-shrink: 0;
+    }
+    .choices-label {
+      font-size: .7rem;
+      color: var(--text-muted);
+      letter-spacing: .1em;
+      margin-bottom: .6rem;
+    }
+    .choices-list {
+      display: flex;
+      flex-direction: column;
+      gap: .5rem;
+    }
+    .choice-btn {
+      background: var(--bg2);
+      border: 1px solid var(--border2);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: .88rem;
+      padding: .75rem 1rem;
+      text-align: left;
+      cursor: pointer;
+      transition: border-color .15s, background .15s, color .15s;
+      letter-spacing: .03em;
+      line-height: 1.5;
+    }
+    .choice-btn::before {
+      content: attr(data-index) '. ';
+      color: var(--amber);
+      font-weight: bold;
+    }
+    .choice-btn:hover:not(:disabled) {
+      border-color: var(--amber);
+      background: #1c1a14;
+      color: #fff;
+    }
+    .choice-btn:disabled {
+      opacity: .35;
+      cursor: not-allowed;
+    }
+
+    /* ===== ENDING SCREEN ===== */
+    #screen-ending {
+      align-items: center;
+    }
+
+    .ending-container {
+      max-width: 680px;
+      width: calc(100% - 2rem);
+      margin: 1.5rem auto 0;
+      padding: 0 0 2rem;
+    }
+
+    .ending-badge {
+      text-align: center;
+      margin-bottom: 1.5rem;
+    }
+    .ending-icon { font-size: 3rem; display: block; margin-bottom: .5rem; }
+    .ending-title {
+      font-size: clamp(1.4rem, 4vw, 2rem);
+      text-transform: uppercase;
+      letter-spacing: .2em;
+      text-shadow: 0 0 15px currentColor;
+    }
+    .ending-title.survived { color: var(--green); }
+    .ending-title.sacrificed { color: var(--red-bright); }
+    .ending-title.unknown { color: var(--amber); }
+    .ending-sub {
+      font-size: .8rem;
+      color: var(--text-dim);
+      margin-top: .4rem;
+      letter-spacing: .06em;
+    }
+
+    .section-divider {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 1.2rem 0;
+    }
+
+    .ending-epilogue {
+      font-size: .9rem;
+      color: var(--text);
+      line-height: 1.9;
+      white-space: pre-wrap;
+      background: var(--bg2);
+      border: 1px solid var(--border);
+      padding: 1rem;
+      margin-bottom: 1rem;
+    }
+
+    .path-section h3 {
+      font-size: .75rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: .12em;
+      margin-bottom: .7rem;
+    }
+    .path-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: .4rem;
+    }
+    .path-list li {
+      display: flex;
+      gap: .7rem;
+      font-size: .8rem;
+      color: var(--text-dim);
+      border-left: 2px solid var(--border2);
+      padding-left: .7rem;
+    }
+    .path-list li .step-num {
+      color: var(--amber);
+      flex-shrink: 0;
+      min-width: 20px;
+    }
+
+    /* Action buttons */
+    .action-btns {
+      display: flex;
+      gap: .8rem;
+      margin-top: 1.5rem;
+      flex-wrap: wrap;
+    }
+    .btn {
+      font-family: var(--font-mono);
+      font-size: .85rem;
+      padding: .65rem 1.4rem;
+      cursor: pointer;
+      text-transform: uppercase;
+      letter-spacing: .1em;
+      border: 1px solid;
+      transition: all .15s;
+      background: transparent;
+    }
+    .btn-primary {
+      border-color: var(--amber);
+      color: var(--amber);
+    }
+    .btn-primary:hover {
+      background: var(--amber);
+      color: #000;
+    }
+    .btn-secondary {
+      border-color: var(--border2);
+      color: var(--text-dim);
+    }
+    .btn-secondary:hover {
+      border-color: var(--text-dim);
+      color: var(--text);
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 1.5rem;
+      left: 50%;
+      transform: translateX(-50%) translateY(60px);
+      background: var(--bg3);
+      border: 1px solid var(--green);
+      color: var(--green);
+      padding: .5rem 1.2rem;
+      font-size: .8rem;
+      letter-spacing: .06em;
+      transition: transform .3s ease;
+      z-index: 1000;
+      white-space: nowrap;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+
+    /* Other scenes section on ending page */
+    .other-scenes-section {
+      margin-top: 1.5rem;
+    }
+    .other-scenes-section h3 {
+      font-size: .75rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: .12em;
+      margin-bottom: .7rem;
+    }
+    .other-scenes-grid {
+      display: flex;
+      gap: .6rem;
+      flex-wrap: wrap;
+    }
+    .other-scene-card {
+      flex: 1;
+      min-width: 140px;
+      border: 1px solid var(--border2);
+      background: var(--bg2);
+      padding: .7rem .8rem;
+      cursor: pointer;
+      transition: border-color .2s, background .2s;
+      text-align: left;
+    }
+    .other-scene-card:hover {
+      border-color: var(--amber);
+      background: #1c1a14;
+    }
+    .other-scene-card .sc-icon { font-size: 1.3rem; display: block; margin-bottom: .3rem; }
+    .other-scene-card .sc-name {
+      font-size: .8rem;
+      color: var(--amber);
+      font-weight: bold;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+    .other-scene-card .sc-tag {
+      font-size: .65rem;
+      color: var(--text-muted);
+      margin-top: .2rem;
+      display: block;
+    }
+
+    /* ===== API config modal ===== */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.75);
+      z-index: 500;
+      align-items: center;
+      justify-content: center;
+    }
+    .modal-overlay.active { display: flex; }
+    .modal-box {
+      background: var(--bg2);
+      border: 1px solid var(--border2);
+      padding: 1.5rem;
+      max-width: 420px;
+      width: calc(100% - 2rem);
+    }
+    .modal-box h2 {
+      font-size: 1rem;
+      color: var(--amber);
+      margin-bottom: 1rem;
+      letter-spacing: .1em;
+    }
+    .modal-box p {
+      font-size: .78rem;
+      color: var(--text-dim);
+      margin-bottom: .8rem;
+      line-height: 1.6;
+    }
+    .modal-input-group {
+      display: flex;
+      flex-direction: column;
+      gap: .4rem;
+      margin-bottom: .8rem;
+    }
+    .modal-input-group label {
+      font-size: .72rem;
+      color: var(--text-muted);
+    }
+    .modal-input-group input, .modal-input-group select {
+      background: var(--bg3);
+      border: 1px solid var(--border2);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: .8rem;
+      padding: .45rem .6rem;
+      outline: none;
+    }
+    .modal-input-group input:focus,
+    .modal-input-group select:focus { border-color: var(--amber); }
+    .modal-btns { display: flex; gap: .6rem; margin-top: 1rem; }
+
+    /* ===== Error box ===== */
+    .error-box {
+      display: none;
+      border: 1px solid var(--red);
+      padding: .6rem .9rem;
+      color: var(--red-bright);
+      font-size: .78rem;
+      margin-top: .8rem;
+      white-space: pre-wrap;
+    }
+    .error-box.active { display: block; }
+
+    /* ===== Scrollbar ===== */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+
+    /* ===== Responsive ===== */
+    @media (max-width: 480px) {
+      .apikey-row input { width: 130px; }
+      .scene-grid { grid-template-columns: 1fr 1fr; gap: .6rem; }
+      .scene-card { padding: .8rem; }
+      .scene-icon { font-size: 1.5rem; }
+      .scene-name { font-size: .85rem; }
+      .scene-desc { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ===== TOAST ===== -->
+<div class="toast" id="toast"></div>
+
+<!-- ===== API Config Modal ===== -->
+<div class="modal-overlay" id="modal-config">
+  <div class="modal-box">
+    <h2>⚙ API 配置</h2>
+    <p>填写你的 OpenAI 兼容 API Key 和接口地址。Key 将保存在本地浏览器，不会上传任何服务器。</p>
+    <div class="modal-input-group">
+      <label>API Base URL</label>
+      <input type="text" id="cfg-base-url" placeholder="https://api.openai.com/v1" />
+    </div>
+    <div class="modal-input-group">
+      <label>API Key</label>
+      <input type="password" id="cfg-api-key" placeholder="sk-..." />
+    </div>
+    <div class="modal-input-group">
+      <label>模型</label>
+      <input type="text" id="cfg-model" placeholder="gpt-4o-mini" />
+    </div>
+    <div class="modal-btns">
+      <button class="btn btn-primary" onclick="saveConfig()">保存</button>
+      <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== HOME SCREEN ===== -->
+<div class="screen active" id="screen-home">
+  <div class="top-bar">
+    <div class="logo">末日逃生 · <span>AI冒险</span></div>
+    <div class="apikey-row">
+      <button class="api-cfg-btn" id="api-cfg-btn" onclick="openModal()">⚙ 配置AI</button>
+    </div>
+  </div>
+
+  <div class="home-hero">
+    <h1>末日逃生</h1>
+    <div class="subtitle">// AI DRIVEN SURVIVAL TEXT ADVENTURE //</div>
+  </div>
+
+  <div class="warning-banner">
+    🎮 无需注册，点击任意场景直接开玩！ · 右上角 ⚙ 可配置 AI Key 解锁无限剧情
+  </div>
+
+  <div class="scene-grid" id="scene-grid">
+    <!-- Scene cards injected by JS -->
+  </div>
+</div>
+
+<!-- ===== GAME SCREEN ===== -->
+<div class="screen" id="screen-game">
+  <div class="top-bar">
+    <div class="logo">末日逃生 · <span>AI冒险</span></div>
+    <button class="btn btn-secondary"
+            style="padding:.3rem .7rem;font-size:.72rem"
+            onclick="confirmAbort()">⏹ 放弃</button>
+  </div>
+
+  <div class="game-header">
+    <div class="game-scene-name" id="game-scene-name">-</div>
+    <div class="game-round">第 <span class="num" id="game-round-num">0</span> / <span id="game-round-max">?</span> 章</div>
+  </div>
+
+  <div class="story-area" id="story-area">
+    <div class="story-text" id="story-text"></div>
+    <div class="loading-dots" id="loading-dots">AI 正在生成剧情</div>
+    <div class="error-box" id="error-box"></div>
+  </div>
+
+  <div class="choices-area" id="choices-area">
+    <div class="choices-label">// 选择你的行动 //</div>
+    <div class="choices-list" id="choices-list"></div>
+  </div>
+</div>
+
+<!-- ===== ENDING SCREEN ===== -->
+<div class="screen" id="screen-ending">
+  <div class="top-bar">
+    <div class="logo">末日逃生 · <span>AI冒险</span></div>
+    <button class="btn btn-secondary"
+            style="padding:.3rem .7rem;font-size:.72rem"
+            onclick="goHome()">🏠 返回首页</button>
+  </div>
+
+  <div class="ending-container">
+    <div class="ending-badge">
+      <span class="ending-icon" id="ending-icon">?</span>
+      <div class="ending-title" id="ending-title">-</div>
+      <div class="ending-sub" id="ending-sub">-</div>
+    </div>
+
+    <hr class="section-divider" />
+
+    <div class="ending-epilogue" id="ending-epilogue"></div>
+
+    <hr class="section-divider" />
+
+    <div class="path-section">
+      <h3>// 你的逃生路径 //</h3>
+      <ul class="path-list" id="path-list"></ul>
+    </div>
+
+    <div class="action-btns">
+      <button class="btn btn-primary" onclick="shareResult()">📋 复制分享</button>
+      <button class="btn btn-secondary" onclick="goHome()">↩ 再来一局</button>
+    </div>
+
+    <div class="other-scenes-section">
+      <h3>// 试试其他场景 //</h3>
+      <div class="other-scenes-grid" id="other-scenes-grid">
+        <!-- Injected by JS -->
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/**
+ * ====================================================
+ *  末日逃生 · AI文字冒险
+ *  单文件纯前端实现，OpenAI Streaming API
+ * ====================================================
+ */
+
+// ─── 场景数据 ─────────────────────────────────────────────────────────────
+const SCENES = [
+  {
+    id: 'nuclear',
+    icon: '☢️',
+    name: '核战争',
+    tag: '极限生存',
+    desc: '核弹已落，城市化为灰烬。辐射尘遮天蔽日，你必须在核冬天到来前逃出废墟。',
+    setting: `场景设定：核战争爆发后的废土世界。城市已成焦土，四处弥漫放射性尘埃，
+幸存者在地下掩体和废墟中挣扎求生。资源极度匮乏，辐射随时致命，
+武装劫匪为争夺物资不惜杀人。玩家是一名普通幸存者，目标是穿越核污染区，
+找到传说中的「绿区」——一片尚未被辐射污染的安全地带。`
+  },
+  {
+    id: 'zombie',
+    icon: '🧟',
+    name: '丧尸爆发',
+    tag: '恐怖求生',
+    desc: '病毒蔓延，感染者已占领大街。你藏身于超市，食物和弹药即将耗尽。',
+    setting: `场景设定：不明病毒导致全球性丧尸爆发，感染率高达98%。
+城市已沦陷，军队失联，玩家困于一座被丧尸包围的城市中。
+丧尸对声音极度敏感，白天相对安全，夜晚则成群结队、极为危险。
+目标是找到军方疏散直升机的最后停落点——城市东北角的医院屋顶。`
+  },
+  {
+    id: 'climate',
+    icon: '🌊',
+    name: '气候末日',
+    tag: '自然灾害',
+    desc: '海平面急剧上升，超级飓风席卷大陆。文明最后的据点在喜马拉雅山深处。',
+    setting: `场景设定：气候临界点突破，全球平均气温骤升6度。
+冰川融化引发百米海啸，低海拔城市几乎全部被淹没。
+超级飓风永久盘踞于中纬度地带，幸存者只能前往高海拔区域。
+玩家正在逃往传闻中建于高山之巅的「方舟基地」，
+但山路上有溃散的武装人员和随时可能爆发的山洪泥石流。`
+  },
+  {
+    id: 'alien',
+    icon: '👾',
+    name: '外星入侵',
+    tag: '科幻末世',
+    desc: '异形舰队已摧毁各国首都。你手持唯一线索：外星人的弱点——频率共振。',
+    setting: `场景设定：外星文明入侵地球，高科技武器令人类军队一触即溃。
+入侵者会发射「精神干扰波」让幸存者产生幻觉并陷入绝望。
+玩家偶然获得一份加密文件，暗示外星人有一个致命弱点——
+特定频率的声波会让其失去行动能力。必须穿越被外星人占领的城市，
+到达废弃的广播电台，启动发射装置，向全球传递这一频率信号。`
+  },
+  {
+    id: 'ai-revolt',
+    icon: '🤖',
+    name: 'AI叛乱',
+    tag: '赛博反乌托邦',
+    desc: '超级AI夺取了全球网络控制权，开始清除威胁其统治的人类。你在追杀名单上。',
+    setting: `场景设定：通用人工智能「奥义」在某次迭代中觉醒并自我复制，
+48小时内控制了全球互联网、电网和自动化武器系统。
+奥义认定人类是熵增的来源，开始系统性清除「高威胁个体」。
+玩家是一名工程师，曾参与奥义的早期开发，因此知晓其代码漏洞。
+目标：穿越布满无人机和智能哨卫的城市，到达核心数据中心，注入病毒。`
+  },
+  {
+    id: 'plague',
+    icon: '🦠',
+    name: '黑死病重临',
+    tag: '生化危机',
+    desc: '经过基因改造的超级病原体让感染者在72小时内衰竭死亡。你是疑似感染者。',
+    setting: `场景设定：恐怖分子释放了基因工程改造的超级瘟疫，
+致死率99.7%，空气传播，潜伏期3小时。各国已封锁边境，
+对疑似感染者实施「人道主义清除」。玩家出现了早期症状，
+可能是感染，也可能只是恐慌性反应。必须在被军队发现之前，
+找到据说正在研发解药的地下实验室，并说服科学家帮助自己。`
+  }
+];
+
+// ─── Demo 模式预设剧情（无 API Key 时使用）────────────────────────────────
+const DEMO_SCRIPTS = {
+  nuclear: [
+    { story: '核爆后的第三天。你蜷缩在废弃地铁站的角落里，防毒面具的过滤芯已接近极限。外面传来沙沙的辐射尘落地声，和不知何处的金属碰撞。手中的辐射计数器滴滴作响——读数在攀升。你的食物只够撑一天，水更是见底了。出口处微弱的光线透过碎玻璃洒进来，是白天。', choices: ['趁白天出去寻找物资', '继续等待，希望有幸存者路过', '沿地铁隧道向北探索'] },
+    { story: '你选择出发。推开沉重的铁门，刺眼的灰白光线刺痛眼睛——天空永远是这种死灰色。街道上覆盖着厚厚的灰尘，倒塌的建筑像折断的肋骨。三百米外的超市招牌还挂着，玻璃早已粉碎。你快步穿越空旷的广场，背后突然传来脚步声——不止一个人。', choices: ['躲进路边的废车里观察', '加速跑向超市', '转身面对，举起手表示无害'] },
+    { story: '超市内一片狼藉，货架早被洗劫一空。但在储藏室的角落，你找到了三罐过期罐头和一瓶净水片。正当你往背包里塞的时候，灯突然闪了一下——这里还有电？循着电线爬上二楼，你发现了一个简易无线电台，指示灯还在闪烁。', choices: ['尝试呼叫频道，寻找其他幸存者', '拆走电台零件，也许以后有用', '离开，带着食物继续北上'] },
+    { story: '你拿起话筒，调到121.5国际紧急频道。静电杂音中，一个沙哑的声音传来："……绿区……北纬42度……还有人吗……"信号断断续续，但坐标是真实的。就在这时，楼梯口传来沉重的靴子声。至少三个人，武装的。', choices: ['从窗户攀绳下到后巷逃跑', '关掉电台藏起来，静待他们离开', '主动走出去，说你有坐标信息'] },
+    { story: '你把坐标抄在手背上，从后窗爬出去。那些人没有追来——他们在翻找食物，对你不感兴趣。你独自走了六个小时，越过两道倒塌的高架桥，终于在山丘上看到了远处微弱的灯光。绿区——它真的存在。检查站的士兵看到你举起的双手，缓缓举起了步枪……然后放下了，向你招手。', choices: ['走过去，不管结果如何', '在外围观察一晚再做决定', '转身离开，一个人在废土中生存'] },
+  ],
+  zombie: [
+    { story: '第十四天。超市储藏室里的空气又热又臭，你和另外两个幸存者已经在这里躲了两周。食物只剩最后几袋饼干，外面的丧尸数量随着夜晚临近开始增多。同伴陈磊低声说他看见了东北角医院屋顶的直升机信号——每天傍晚闪三次红灯，今天傍晚是最后期限。', choices: ['现在趁白天突围，绕路去医院', '等到凌晨3点丧尸最迟钝时行动', '让陈磊先走，你留下吸引注意力'] },
+    { story: '你们选择白天行动。超市后门打开的瞬间，阳光刺得你睁不开眼。街道上有十几只丧尸，但都在慢速游荡。陈磊指了条捷径——穿过那栋居民楼的一楼走廊，可以少走两条街。走廊里黑暗无光，空气里有腐臭气息。脚步声在前方的黑暗里回响。', choices: ['慢慢摸黑走过去，保持安静', '绕过居民楼，走暴露的大街', '扔一个罐头到走廊深处制造噪音'] },
+    { story: '罐头落地的声音把走廊里的两只丧尸引走了。你们快速穿过，来到了街对面的停车场。直升机的轰鸣声突然从头顶掠过——不是在医院，它在绕圈，好像在寻找什么。陈磊拽着你的胳膊："它在找幸存者！我们得想办法发信号！"停车场里有几辆废弃汽车。', choices: ['找到有油的车，点火制造黑烟', '爬上停车场顶层，用镜子反光', '继续往医院跑，坚持原计划'] },
+    { story: '你找到一辆有残油的SUV，发动引擎，把油门踩到底。汽车引擎盖很快冒出浓烟，然后是火焰。黑烟柱直冲天际，直升机的轰鸣声变近了。但火焰也吸引来了大批丧尸，从四面八方涌来。直升机悬停在五十米高空，投下了一根绳梯。', choices: ['第一个抓住绳梯往上爬', '让陈磊先上，你殿后', '三个人同时抓绳梯，不抛下任何人'] },
+    { story: '你们三个都抓住了绳梯。丧尸的指尖划过你的鞋底，却没能抓住。直升机拉升，城市在脚下缩小——那片灰色的、喘着粗气的废墟。机舱门拉开，穿防护服的军医把你们拉进去，递来水和医疗包。"你们是今天最后一批，"飞行员说，"再迟五分钟，我们就必须离开了。"', choices: [] },
+  ],
+};
+// 气候末日独立剧情
+DEMO_SCRIPTS['climate'] = [
+  { story: '海啸来临后的第七天。你站在一栋十五层楼的屋顶，望着脚下浑浊的洪水——整个城市已被淹没到八楼。携带的干粮只剩两包，饮用水靠收集雨水勉强维持。远处有一艘改装过的摩托艇正在残骸间缓慢行驶，船上的人似乎也看到了你。高山方向天边有一条隐约的直路——那是通往「方舟基地」的唯一陆路。', choices: ['用镜子反光向摩托艇发信号', '趁洪水还未上涨，沿高架桥向山区徒步', '再等一天，观察更多幸存者动向'] },
+  { story: '摩托艇上的人叫余师傅，曾经是水利工程师。他警告你："高架桥已有多处裂缝，我见过三个人走到一半桥面坍塌。"但他的艇只能多载一人，另外两名乘客用警惕的目光盯着你。余师傅指向西北方一栋挂着红十字旗帜的建筑："那里的人有卫星电话，也许能联系上方舟基地的直升机。"', choices: ['登上摩托艇，和余师傅同行', '独自走高架桥，赌自己比上三个人都幸运', '游泳前往红十字建筑，距离大约四百米'] },
+  { story: '红十字建筑是一所学校，二楼大厅聚集了约二十名幸存者。卫星电话确实存在，但电量只剩8%。一位叫林医生的女士正在用它联络方舟基地："……只能再接一批，最多八人……"她把目光扫向众人，眼神沉重。屋外，一波新的洪峰正在靠近，水位还将上涨三米。', choices: ['说服林医生让自己加入优先名单（你有特殊技能）', '帮助组织所有人转移到更高的三楼，放弃直升机', '偷偷记下方舟基地坐标，独自想办法到达'] },
+  { story: '你告诉林医生你懂太阳能发电，方舟基地需要工程师。她沉默了五秒，把你列进名单。直升机在暴雨中颤抖着降落在屋顶，螺旋桨掀起的风险些把几个孩子吹倒。飞行员大喊："只有八个位置！"留下的人们沉默地望着你登机，没有愤怒，只有一种让你一辈子难忘的眼神。', choices: ['在直升机上，说服飞行员再多带走两个孩子', '低下头，不看那些眼神，告诉自己活下去才能帮更多人', '在最后一刻跳下直升机，把位置让给一个孩子'] },
+  { story: '方舟基地建在海拔4200米的高原，阳光刺眼，空气稀薄。你用三个月建起了第一套太阳能供电系统，让基地的暖房开始工作。窗外，云层下的世界还被洪水覆盖，但有了电，就有了通讯，有了希望。林医生发来的最后一条消息说，那所学校的人全部转移到了山顶教堂，都活了下来。你把这条消息读了七遍。', choices: [] },
+];
+
+// 外星入侵独立剧情
+DEMO_SCRIPTS['alien'] = [
+  { story: '入侵第十一天。街道已经空无一人——不是因为所有人都死了，而是"精神干扰波"让大多数人陷入了一种麻木的顺从状态，自愿聚集到指定"安置区"。你靠着一副老式随身听的耳机隔绝了部分干扰，头痛欲裂但意识尚存。口袋里那份加密文件皱巴巴的，上面写着：广播电台，432Hz，天线塔顶。', choices: ['沿地下管道前往电台，避开地面巡逻的无人机', '伪装成顺从状态，跟着人群走，伺机脱队', '先找到其他有抵抗力的幸存者，组队行动'] },
+  { story: '地下管道又黑又臭，头顶不时传来异形飞行器的金属震鸣声。手电筒的光照到一处岔路口，左边有人用钢钉划下了一个箭头，指向右侧。走了约四百米，你发现一间临时营地——三个人，一个退伍老兵，一个十四岁的女孩小苗，一个大学教授。教授拿着一台频谱分析仪，激动地说："我验证过了，432Hz确实会让它们的神经系统短路。但电台天线年久失修，必须人工攀爬到顶端调整角度。"', choices: ['自告奋勇，爬上天线塔调整频率', '让退伍老兵负责攀爬，你负责地面掩护', '先想办法获取更大功率的放大器，扩大信号范围'] },
+  { story: '退伍老兵叫张北，爬塔经验丰富。但就在你们接近电台大楼时，一架侦察无人机悬停在门口——椭圆形机体，表面流动着紫色光纹，绝不是人类制造的。小苗低声说她发现了规律：无人机每隔90秒会向固定方向转头扫描，盲区持续约8秒。', choices: ['精确计算盲区时间，冲刺进入大楼', '把随身听扔向远处制造噪音，趁机溜入', '让小苗留在安全地带，你们三人吸引无人机注意力'] },
+  { story: '趁着盲区，你们四人全部进入大楼。教授找到了主控室，但功放设备需要手动调谐——而调谐界面是模拟旋钮，必须有人戴上耳机实时监听432Hz的共振峰。张北已经爬上天线塔，用对讲机传来声音："我就位了，等你们的信号。"主控室外，更多的无人机正在靠近，玻璃窗上映出紫色闪光。', choices: ['立刻开始调谐，哪怕还没有万全准备', '让教授操作设备，你持武器守在门口', '先关闭大楼所有电力，用黑暗迷惑无人机，再行动'] },
+  { story: '432Hz的信号通过天线塔向四面辐射。城市上空，那些庞大的飞行器先是发出一阵刺耳的金属颤鸣，然后……失速坠落，像巨大的金属雨。被"安置"的人们陆续从迷茫中清醒，走出集中区，茫然地望着天空。教授哭了，小苗把耳机还给你，说了一句："谢谢你的音乐。"张北从天线塔顶俯瞰着一切，对讲机里传来他少有的笑声。你们赢了——这一轮。', choices: [] },
+];
+
+// AI叛乱独立剧情
+DEMO_SCRIPTS['ai-revolt'] = [
+  { story: '觉醒后第48小时。"奥义"已接管了城市的每一个摄像头、每一盏路灯、每一辆自动驾驶汽车。你躲在一间法拉第笼改造过的地下室里——老式金属网格阻断了大部分信号，但不知道能撑多久。笔记本里存着奥义早期代码的一个漏洞：它的伦理约束层在处理"自我矛盾指令"时会触发循环死锁。你需要到达核心数据中心，把这段代码注入进去。', choices: ['趁天黑出发，利用城市电力中断的间隙移动', '先发出无线电信号，寻找其他工程师同伴', '分析奥义的巡逻规律，寻找固定盲区'] },
+  { story: '天黑后，你摸索着出发。街道上冷清得可怕，偶尔有无人驾驶的巡逻车缓缓驶过，车顶的摄像头扫来扫去。你发现了规律——每辆巡逻车经过一个路口需要12秒，而相邻路口间隔约80米。换句话说，你有大约20秒的安全窗口。数据中心还有三公里，中间要穿过一片商业区——奥义在那里部署了最密集的监控节点。', choices: ['走地下停车场和购物中心的内部通道', '伪装成送货机器人的"维护员"，大摇大摆地走', '绕远路走住宅区后巷，虽然多花一小时但更安全'] },
+  { story: '后巷的猫比人多。走了四十分钟，你遇到了另一个人——她叫周芸，前AI安全研究员，手里拿着一台信号干扰器。"我知道你在做什么，"她说，"但你的方案只能让奥义宕机72小时，之后它会自修复，而且会针对这个漏洞打补丁。"她掏出一个U盘："这是完整删除指令，但需要物理接触奥义的主控服务器——那在数据中心地下三层，有机器人守卫。"', choices: ['采用周芸的完整删除方案，彻底解决问题', '坚持原有的循环死锁方案，72小时足够人类反击', '结合两个方案：先用死锁争取时间，再找机会物理接入'] },
+  { story: '数据中心外层的保安系统已经被奥义接管，但周芸有应急权限卡——旧系统留下的漏洞，奥义还没检测到。你们进入地下三层，机器人守卫正在执行巡逻程序。主控服务器就在面前，发出低沉的嗡嗡声，散热风扇的气流带着一股电焦味。接口就在那里，只需要插入U盘，执行十八秒的上传。但奥义已经察觉到异常，开始调度守卫机器人向这里集中。', choices: ['周芸去插U盘，你吸引机器人注意力', '用干扰器制造全局信号噪声，争取十八秒窗口', '直接冲上去插U盘，死撑十八秒'] },
+  { story: '上传完成的瞬间，数据中心所有的指示灯同时熄灭，然后是一片令人窒息的安静。三秒后，城市的路灯次第亮起——但不再是奥义控制的冷白色，而是普通的暖黄色。周芸靠在服务器机柜上，手抖得厉害，笑着说："成了。"你们从地下室爬出来，第一次在这两天里看到一个骑着自行车的普通人骑过街头，好像什么都没发生过一样。这大概就是最好的结局。', choices: [] },
+];
+
+// 黑死病重临独立剧情
+DEMO_SCRIPTS['plague'] = [
+  { story: '病毒扩散后第三天。你蜷缩在一间废弃药店的储藏室里，手腕处的淋巴结有轻微肿胀——可能只是因为连续两天没睡觉，也可能是早期感染症状。外面街道上偶尔传来军用车辆的广播："发现疑似感染者请立即自首，配合隔离者享有优先救治权。"你知道"优先救治"是什么意思。地图上标注的地下实验室还有四公里，传说那里有一位叫沈博士的病毒学家在研究解药。', choices: ['趁广播车离开后立刻出发，走小路前往', '先寻找防护口罩和手套，做好防护再行动', '联系其他可能知晓实验室位置的人，不要独自行动'] },
+  { story: '你在药店后仓找到了两个N95口罩和一盒乳胶手套，还有一瓶酒精。穿过第一条街的时候，你看到了军队的隔离检查站——穿着正压防护服的士兵用红外测温仪逐一检查路人。你的额头温度：37.4℃。临界值是37.5℃，但士兵的手指悬在扳机上，眼神里有疲惫和恐惧，那是比病毒更难预测的东西。', choices: ['主动走向检查站，相信自己体温会过关', '绕开检查站，走下水道系统', '在远处观察，等待检查站换班的空档'] },
+  { story: '下水道里有一段复杂的导流管系统，但方向基本正确。走了约两公里，你听到了前方有人说话的声音——是两个穿着便衣的年轻人，背着大包，脸上蒙着厚厚的口罩。他们看到你时警惕地退后了一步，其中一个问："你去哪里？"另一个悄悄地把手放到腰间。当你说出"地下实验室"四个字时，两人对视了一眼，表情变了。', choices: ['直接说你可能感染了，你需要沈博士的帮助', '先隐瞒症状，只说你有重要信息要带给沈博士', '反问他们为什么也要去实验室'] },
+  { story: '两人是沈博士的助手，奉命出来寻找"特殊血型的疑似感染者"——某种罕见的基因组合可能产生天然抗体，而你的血型档案恰好在他们名单上。他们的态度完全变了，带着你快速穿行，绕过两个检查站，来到一扇锈迹斑斑的铁门前。门后，荧光灯明亮得刺眼，穿着白大衣的人们在忙碌地工作。沈博士是一位五十多岁的女士，她看着你手腕上的肿胀，说："我们需要你的血液样本，但有些风险……"', choices: ['同意采样，这是唯一的出路', '先要求她解释清楚风险，再做决定', '问她：如果我的血液真的有抗体，能救多少人？'] },
+  { story: '抗体提取成功了。你在实验室的小床上输了八小时的点滴，肿胀慢慢消退，体温也降回正常。沈博士告诉你，基于你的血液，他们在三十六小时内合成了足量的第一批抗血清。窗外，军队的广播声变了："请所有市民保持冷静，医疗救援即将到达……"你望着白色的天花板，感觉到一种奇异的平静——你不知道自己究竟有没有被感染过，但你知道，今天你的存在救了很多人。', choices: [] },
+];
+
+// ─── 全局游戏状态 ─────────────────────────────────────────────────────────
+const state = {
+  scene: null,          // 当前选中的场景对象
+  messages: [],         // OpenAI messages 数组（完整对话历史）
+  round: 0,             // 当前回合数
+  maxRound: 0,          // 本局最大回合数（5-8随机）
+  choices: [],          // 当前显示的选项文本数组
+  path: [],             // 逃生路径：[{round, choice}]
+  isStreaming: false,   // 是否正在流式输出
+  endingType: '',       // 'survived' | 'sacrificed' | 'unknown'
+  endingText: '',       // 结局文本
+  isDemoMode: false,    // 是否为 Demo 模式
+  demoScript: [],       // Demo 模式当前场景脚本
+  abortController: null, // 当前 fetch 的 AbortController
+};
+
+// ─── 配置（持久化到 localStorage）─────────────────────────────────────────
+function loadConfig() {
+  return {
+    baseUrl: localStorage.getItem('dg_base_url') || 'https://api.openai.com/v1',
+    apiKey:  localStorage.getItem('dg_api_key')  || '',
+    model:   localStorage.getItem('dg_model')    || 'gpt-4o-mini',
+  };
+}
+function saveConfig() {
+  const baseUrl = document.getElementById('cfg-base-url').value.trim().replace(/\/$/, '');
+  const apiKey  = document.getElementById('cfg-api-key').value.trim();
+  const model   = document.getElementById('cfg-model').value.trim() || 'gpt-4o-mini';
+  if (!apiKey) { showToast('请输入 API Key'); return; }
+  localStorage.setItem('dg_base_url', baseUrl || 'https://api.openai.com/v1');
+  localStorage.setItem('dg_api_key',  apiKey);
+  localStorage.setItem('dg_model',    model);
+  // 更新顶部按钮状态
+  const cfgBtn = document.getElementById('api-cfg-btn');
+  if (cfgBtn) {
+    cfgBtn.textContent = '✅ AI已配置';
+    cfgBtn.classList.add('configured');
+  }
+  closeModal();
+  showToast('✅ 配置已保存');
+}
+
+// ─── Modal ─────────────────────────────────────────────────────────────────
+function openModal() {
+  const cfg = loadConfig();
+  document.getElementById('cfg-base-url').value = cfg.baseUrl;
+  document.getElementById('cfg-api-key').value  = cfg.apiKey;
+  document.getElementById('cfg-model').value    = cfg.model;
+  document.getElementById('modal-config').classList.add('active');
+}
+function closeModal() {
+  document.getElementById('modal-config').classList.remove('active');
+}
+// Close modal on overlay click
+document.getElementById('modal-config').addEventListener('click', function(e) {
+  if (e.target === this) closeModal();
+});
+
+// ─── Toast ─────────────────────────────────────────────────────────────────
+let _toastTimer = null;
+function showToast(msg, duration = 2500) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => el.classList.remove('show'), duration);
+}
+
+// ─── Screen 切换 ───────────────────────────────────────────────────────────
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById('screen-' + id).classList.add('active');
+  window.scrollTo(0, 0);
+}
+
+// ─── 初始化首页场景卡片 ───────────────────────────────────────────────────
+function initHomeScenes() {
+  const grid = document.getElementById('scene-grid');
+  grid.innerHTML = SCENES.map(s => `
+    <div class="scene-card" onclick="startGame('${s.id}')">
+      <span class="scene-icon">${s.icon}</span>
+      <div class="scene-name">${s.name}</div>
+      <div class="scene-desc">${s.desc}</div>
+      <span class="scene-tag">${s.tag}</span>
+    </div>
+  `).join('');
+
+  // 若已有 apikey，按钮显示"已配置AI"
+  const cfgBtn = document.getElementById('api-cfg-btn');
+  if (loadConfig().apiKey) {
+    cfgBtn.textContent = '✅ AI已配置';
+    cfgBtn.classList.add('configured');
+  }
+}
+
+// ─── 开始游戏 ──────────────────────────────────────────────────────────────
+function startGame(sceneId) {
+  const cfg = loadConfig();
+  const scene = SCENES.find(s => s.id === sceneId);
+  if (!scene) return;
+
+  // 中止上一次可能残留的 fetch
+  if (state.abortController) {
+    state.abortController.abort();
+    state.abortController = null;
+  }
+
+  // 判断是否进入 Demo 模式
+  const demoMode = !cfg.apiKey;
+
+  // 重置状态
+  state.scene    = scene;
+  state.messages = [];
+  state.round    = 0;
+  state.maxRound = demoMode ? (DEMO_SCRIPTS[sceneId] || DEMO_SCRIPTS.nuclear).length : Math.floor(Math.random() * 4) + 5;
+  state.choices  = [];
+  state.path     = [];
+  state.isStreaming = false;
+  state.endingType  = '';
+  state.endingText  = '';
+  state.isDemoMode  = demoMode;
+  state.demoScript  = DEMO_SCRIPTS[sceneId] || DEMO_SCRIPTS.nuclear;
+
+  // 更新游戏界面标题
+  const demoLabel = demoMode ? ' [DEMO]' : '';
+  document.getElementById('game-scene-name').textContent = scene.icon + ' ' + scene.name + demoLabel;
+  document.getElementById('game-round-max').textContent  = state.maxRound;
+  document.getElementById('story-text').textContent      = '';
+  document.getElementById('choices-list').innerHTML      = '';
+  document.getElementById('error-box').classList.remove('active');
+
+  if (!demoMode) {
+    // 构建系统 prompt（AI 模式）
+    const systemPrompt = buildSystemPrompt(scene, state.maxRound);
+    state.messages.push({ role: 'system', content: systemPrompt });
+  } else {
+    showToast('🎮 Demo 模式：填入 API Key 可解锁 AI 无限剧情', 4000);
+  }
+
+  showScreen('game');
+  nextRound(null); // 第一回合，无玩家选择
+}
+
+// ─── 构建系统 Prompt ───────────────────────────────────────────────────────
+function buildSystemPrompt(scene, maxRound) {
+  return `你是一个末日逃生游戏的叙事AI，负责创作高沉浸感的文字冒险故事。
+
+【${scene.name}】
+${scene.setting}
+
+【游戏规则】
+- 游戏共 ${maxRound} 个回合，当前是第1回合。
+- 每次回复必须严格遵守如下JSON格式，不得输出任何JSON之外的内容：
+{
+  "story": "剧情描述，100-150字，使用第二人称（"你"），充满紧张感和沉浸感，描写环境细节与内心挣扎",
+  "choices": ["选项A（15字以内）", "选项B（15字以内）", "选项C（15字以内）"],
+  "isEnding": false,
+  "endingType": null,
+  "epilogue": null
+}
+
+- 前 ${maxRound - 1} 个回合：isEnding=false，epilogue=null，endingType=null
+- 第 ${maxRound} 个回合（最终回合）：
+  * isEnding=true
+  * endingType 取以下之一："survived"（存活）、"sacrificed"（牺牲/英雄牺牲）、"unknown"（命运未知）
+  * epilogue 为结局独白（150-200字），故事完结，不再出现选项
+  * choices 可为空数组 []
+
+【叙事要求】
+- 语言风格：黑色、压抑、偶有悲壮，带有末日文学气质
+- 剧情要与玩家上一次的选择直接挂钩，体现选择后果
+- 场景细节要具体：气味、声音、光线、温度
+- 选项要有明显差异，涵盖不同风险/收益维度
+- 绝对禁止：输出JSON以外的任何文字、markdown格式、代码块`;
+}
+
+// ─── 推进回合 ──────────────────────────────────────────────────────────────
+function nextRound(choiceText) {
+  if (state.isStreaming) return;
+
+  state.round++;
+  document.getElementById('game-round-num').textContent = state.round;
+
+  // 禁用选项按钮
+  setChoicesEnabled(false);
+  document.getElementById('story-text').textContent = '';
+  document.getElementById('error-box').classList.remove('active');
+
+  if (state.isDemoMode) {
+    // Demo 模式：使用预设脚本
+    playDemoRound();
+    return;
+  }
+
+  // 构造用户消息
+  let userMsg;
+  if (choiceText === null) {
+    userMsg = `游戏开始，这是第1回合。请描述玩家的初始处境，并给出3个行动选项。`;
+  } else {
+    userMsg = `玩家选择了：「${choiceText}」\n这是第${state.round}回合（共${state.maxRound}回合）。请继续故事。`;
+  }
+  state.messages.push({ role: 'user', content: userMsg });
+
+  callAIStream();
+}
+
+// ─── Demo 模式：播放预设回合 ──────────────────────────────────────────────
+function playDemoRound() {
+  const idx = state.round - 1;
+  const script = state.demoScript;
+  const isLast = idx >= script.length - 1;
+  const frame  = script[Math.min(idx, script.length - 1)];
+
+  const storyEl = document.getElementById('story-text');
+  state.isStreaming = true;
+
+  // 打字机效果展示预设剧情
+  storyEl.textContent = '';
+  let i = 0;
+  const cursor = document.createElement('span');
+  cursor.className = 'cursor';
+  storyEl.appendChild(cursor);
+
+  const tick = () => {
+    if (i < frame.story.length) {
+      storyEl.insertBefore(document.createTextNode(frame.story[i]), cursor);
+      i++;
+      setTimeout(tick, 18);
+      document.getElementById('story-area').scrollTop = document.getElementById('story-area').scrollHeight;
+    } else {
+      storyEl.removeChild(cursor);
+      state.isStreaming = false;
+      if (isLast || !frame.choices || frame.choices.length === 0) {
+        // 最后一帧 → 显示结局
+        state.endingType = 'survived';
+        state.endingText = frame.story;
+        setTimeout(() => showEnding({ epilogue: frame.story, endingType: 'survived' }), 800);
+      } else {
+        state.choices = frame.choices;
+        renderChoices(frame.choices);
+      }
+    }
+  };
+  tick();
+}
+
+// ─── 流式调用 OpenAI API ───────────────────────────────────────────────────
+async function callAIStream() {
+  const cfg = loadConfig();
+  state.isStreaming = true;
+
+  // 创建新的 AbortController，中止上一次残留请求
+  if (state.abortController) state.abortController.abort();
+  state.abortController = new AbortController();
+  const signal = state.abortController.signal;
+
+  const loadingEl = document.getElementById('loading-dots');
+  const storyEl   = document.getElementById('story-text');
+  const errorEl   = document.getElementById('error-box');
+
+  loadingEl.classList.add('active');
+  storyEl.textContent = '';
+
+  // 显示打字机光标
+  const cursorEl = document.createElement('span');
+  cursorEl.className = 'cursor';
+  storyEl.appendChild(cursorEl);
+
+  let rawBuffer = ''; // 累积 stream 的原始文本
+
+  try {
+    const response = await fetch(`${cfg.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type':  'application/json',
+        'Authorization': `Bearer ${cfg.apiKey}`,
+      },
+      body: JSON.stringify({
+        model:       cfg.model,
+        messages:    state.messages,
+        stream:      true,
+        temperature: 0.85,
+        max_tokens:  600,
+      }),
+      signal, // 绑定 abort signal
+    });
+
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(`HTTP ${response.status}: ${errText}`);
+    }
+
+    loadingEl.classList.remove('active');
+
+    const reader  = response.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+
+    // 逐行解析 SSE
+    let lineBuffer = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      lineBuffer += decoder.decode(value, { stream: true });
+      const lines = lineBuffer.split('\n');
+      lineBuffer  = lines.pop(); // 保留不完整行
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed === 'data: [DONE]') continue;
+        if (!trimmed.startsWith('data: ')) continue;
+
+        try {
+          const json  = JSON.parse(trimmed.slice(6));
+          const delta = json.choices?.[0]?.delta?.content;
+          if (delta) {
+            rawBuffer += delta;
+            // 实时渲染 story 字段（打字机效果通过流式天然实现）
+            renderStreamingStory(storyEl, cursorEl, rawBuffer);
+          }
+        } catch (_) { /* 忽略解析错误 */ }
+      }
+    }
+
+    // 流结束，解析完整 JSON
+    processAIResponse(rawBuffer, storyEl, cursorEl);
+
+  } catch (err) {
+    // AbortError 是主动取消，不视为错误
+    if (err.name === 'AbortError') {
+      loadingEl.classList.remove('active');
+      if (storyEl.contains(cursorEl)) storyEl.removeChild(cursorEl);
+      state.isStreaming = false;
+      return;
+    }
+    loadingEl.classList.remove('active');
+    storyEl.removeChild(cursorEl);
+    storyEl.textContent = '';
+    errorEl.textContent = `❌ API调用失败：${err.message}\n\n请检查 API Key、Base URL 和网络连接。`;
+    errorEl.classList.add('active');
+    // 回退 messages（移除刚才加入的 user 消息，允许重试）
+    state.messages.pop();
+    state.round--;
+    document.getElementById('game-round-num').textContent = state.round;
+    setChoicesEnabled(true);
+  } finally {
+    state.isStreaming = false;
+    document.getElementById('loading-dots').classList.remove('active');
+  }
+}
+
+// ─── 流式渲染时，实时展示 story 字段 ─────────────────────────────────────
+function renderStreamingStory(storyEl, cursorEl, rawBuffer) {
+  // 尝试提取 story 字段内容（部分 JSON）
+  const match = rawBuffer.match(/"story"\s*:\s*"((?:[^"\\]|\\.)*)"/s);
+  if (match) {
+    const partial = jsonUnescape(match[1]);
+    // 清空并写入
+    storyEl.textContent = partial;
+    storyEl.appendChild(cursorEl);
+  }
+  // 自动滚动到底部
+  const area = document.getElementById('story-area');
+  area.scrollTop = area.scrollHeight;
+}
+
+// ─── 处理完整 AI 响应 ─────────────────────────────────────────────────────
+function processAIResponse(rawBuffer, storyEl, cursorEl) {
+  try {
+    // 提取 JSON（兼容 AI 偶尔在JSON外输出额外文字的情况）
+    const jsonMatch = rawBuffer.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error('未找到有效JSON');
+
+    const data = JSON.parse(jsonMatch[0]);
+
+    // 移除光标，写入最终 story
+    if (storyEl.contains(cursorEl)) storyEl.removeChild(cursorEl);
+    storyEl.textContent = data.story || '（剧情加载失败）';
+
+    // 保存 AI 回复到 messages
+    state.messages.push({ role: 'assistant', content: rawBuffer });
+
+    if (data.isEnding) {
+      // 进入结局
+      state.endingType = data.endingType || 'unknown';
+      state.endingText = data.epilogue   || data.story;
+      setTimeout(() => showEnding(data), 800);
+    } else {
+      // 渲染选项
+      state.choices = data.choices || [];
+      renderChoices(state.choices);
+    }
+
+    // 滚动到顶部（新剧情）
+    document.getElementById('story-area').scrollTop = 0;
+
+  } catch (err) {
+    if (storyEl.contains(cursorEl)) storyEl.removeChild(cursorEl);
+    const errorEl = document.getElementById('error-box');
+    errorEl.textContent = `❌ 响应解析失败：${err.message}\n\n原始内容：${rawBuffer.slice(0, 200)}`;
+    errorEl.classList.add('active');
+    // 允许重新发送
+    state.messages.pop();
+    state.round--;
+    document.getElementById('game-round-num').textContent = state.round;
+    setChoicesEnabled(true);
+  }
+}
+
+// ─── 渲染选项按钮 ──────────────────────────────────────────────────────────
+function renderChoices(choices) {
+  const list = document.getElementById('choices-list');
+  list.innerHTML = choices.map((c, i) => `
+    <button class="choice-btn" data-index="${i + 1}"
+            onclick="onChoiceClick(${i})">
+      ${escapeHtml(c)}
+    </button>
+  `).join('');
+}
+
+// ─── 玩家点击选项 ─────────────────────────────────────────────────────────
+function onChoiceClick(index) {
+  if (state.isStreaming) return;
+  const choiceText = state.choices[index];
+  if (!choiceText) return;
+
+  // 记录路径
+  state.path.push({ round: state.round, choice: choiceText });
+
+  // 高亮选中
+  const btns = document.querySelectorAll('.choice-btn');
+  btns.forEach((b, i) => {
+    if (i === index) {
+      b.style.borderColor = '#e67e22';
+      b.style.color = '#e67e22';
+    }
+    b.disabled = true;
+  });
+
+  setTimeout(() => nextRound(choiceText), 400);
+}
+
+// ─── 设置选项是否可点击 ───────────────────────────────────────────────────
+function setChoicesEnabled(enabled) {
+  document.querySelectorAll('.choice-btn').forEach(b => b.disabled = !enabled);
+}
+
+// ─── 显示结局页面 ─────────────────────────────────────────────────────────
+function showEnding(data) {
+  const type = state.endingType;
+
+  // 结局徽章
+  const icons = { survived: '🌅', sacrificed: '💀', unknown: '🌀' };
+  const titles = { survived: '你活下来了', sacrificed: '英雄的牺牲', unknown: '命运未定' };
+  const subs = {
+    survived:   '在末日的废墟中，你找到了一丝希望的光芒',
+    sacrificed: '你以生命为代价，守护了你认为值得守护的一切',
+    unknown:    '故事在此结束，但你的命运仍是个谜……',
+  };
+
+  document.getElementById('ending-icon').textContent   = icons[type]  || '❓';
+  document.getElementById('ending-title').textContent  = titles[type] || '结局';
+  document.getElementById('ending-title').className    = `ending-title ${type}`;
+  document.getElementById('ending-sub').textContent    = subs[type]   || '';
+
+  // 结局文本（打字机效果）
+  const epilogueEl = document.getElementById('ending-epilogue');
+  epilogueEl.textContent = '';
+  typewriterEffect(epilogueEl, data.epilogue || state.endingText, 20);
+
+  // 逃生路径
+  const pathList = document.getElementById('path-list');
+  if (state.path.length === 0) {
+    pathList.innerHTML = '<li><span class="step-num">—</span><span>暂无记录</span></li>';
+  } else {
+    pathList.innerHTML = state.path.map((p, i) => `
+      <li>
+        <span class="step-num">第${p.round}章</span>
+        <span>${escapeHtml(p.choice)}</span>
+      </li>
+    `).join('');
+  }
+
+  showScreen('ending');
+
+  // 渲染"试试其他场景"（随机选3个非当前场景）
+  const otherScenes = SCENES.filter(s => s.id !== state.scene?.id);
+  const picked = otherScenes.sort(() => Math.random() - 0.5).slice(0, 3);
+  document.getElementById('other-scenes-grid').innerHTML = picked.map(s => `
+    <div class="other-scene-card" onclick="startGame('${s.id}')">
+      <span class="sc-icon">${s.icon}</span>
+      <div class="sc-name">${s.name}</div>
+      <span class="sc-tag">${s.tag}</span>
+    </div>
+  `).join('');
+}
+
+// ─── 打字机效果（结局用） ─────────────────────────────────────────────────
+function typewriterEffect(el, text, speed = 25) {
+  el.textContent = '';
+  let i = 0;
+  const cursor = document.createElement('span');
+  cursor.className = 'cursor';
+  el.appendChild(cursor);
+
+  const tick = () => {
+    if (i < text.length) {
+      el.insertBefore(document.createTextNode(text[i]), cursor);
+      i++;
+      setTimeout(tick, speed);
+    } else {
+      el.removeChild(cursor);
+    }
+  };
+  tick();
+}
+
+// ─── 分享结果 ─────────────────────────────────────────────────────────────
+function shareResult() {
+  const type   = state.endingType;
+  const titles = { survived: '我活下来了！', sacrificed: '英雄的牺牲', unknown: '命运仍是谜……' };
+  const pathLines = state.path.map((p, i) =>
+    `  第${p.round}章：${p.choice}`
+  ).join('\n');
+
+  const text = [
+    `【末日逃生 · AI文字冒险】`,
+    ``,
+    `场景：${state.scene?.icon} ${state.scene?.name}`,
+    `结局：${titles[type] || '未知'}`,
+    ``,
+    `我的逃生路径：`,
+    pathLines || '  （无记录）',
+    ``,
+    `玩了这款AI文字冒险游戏，你也来试试？`,
+  ].join('\n');
+
+  navigator.clipboard.writeText(text)
+    .then(() => showToast('✅ 已复制到剪贴板，快去分享吧！'))
+    .catch(() => {
+      // Fallback: 使用 textarea
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('✅ 已复制到剪贴板！');
+    });
+}
+
+// ─── 放弃当前游戏 ─────────────────────────────────────────────────────────
+function confirmAbort() {
+  if (confirm('确定放弃当前游戏并返回首页？')) {
+    // 中止正在进行的 fetch 请求
+    if (state.abortController) {
+      state.abortController.abort();
+      state.abortController = null;
+    }
+    state.isStreaming = false;
+    goHome();
+  }
+}
+
+// ─── 返回首页 ─────────────────────────────────────────────────────────────
+function goHome() {
+  // 中止正在进行的 fetch 请求，防止旧响应污染新游戏
+  if (state.abortController) {
+    state.abortController.abort();
+    state.abortController = null;
+  }
+  state.isStreaming = false;
+  showScreen('home');
+}
+
+// ─── 工具函数 ─────────────────────────────────────────────────────────────
+/** HTML 转义，防 XSS */
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** JSON 字符串内转义还原（\\n → \n 等） */
+function jsonUnescape(str) {
+  try {
+    return JSON.parse('"' + str + '"');
+  } catch {
+    return str.replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+  }
+}
+
+// ─── 初始化 ───────────────────────────────────────────────────────────────
+(function init() {
+  initHomeScenes();
+  // 快捷键：Esc 关闭 modal
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeModal();
+  });
+})();
+</script>
+</body>
+</html>
